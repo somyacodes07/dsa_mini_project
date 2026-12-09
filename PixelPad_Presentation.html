@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixelPad — Pixel Art Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* ===========================================================================
+   PixelPad deck
+   System: everything is a grid of squares. Zero border-radius, no shadows,
+   no gradients. Chrome is ink + rule only; each section introduces exactly
+   one hue, taken from the project's own part colours.
+   =========================================================================== */
+
+:root {
+  --paper:      #F5F6F4;
+  --panel:      #FFFFFF;
+  --ink:        #15171B;
+  --ink-2:      #5C6168;
+  --ink-3:      #8A9097;
+  --rule:       #D4D8D4;
+  --grid:       rgba(21,23,27,0.055);
+
+  --a: #2A9D8F;   /* Part A — paint bucket   */
+  --b: #E76F51;   /* Part B — area stats     */
+  --c: #1F3A5F;   /* Part C — colour counter */
+  --d: #6D5AA8;   /* Part D — row compressor */
+
+  --px-R: #D8453F;
+  --px-B: #2F6DB5;
+  --px-G: #3E9B4F;
+  --px-W: #F2F2EE;
+  --px-Y: #E8B51F;
+
+  --cell: 24px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  font-family: 'Archivo', system-ui, sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: var(--cell) var(--cell);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- slide frame ---------- */
+.slide {
+  position: absolute;
+  inset: 0;
+  padding: 56px 72px 88px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(32px);
+  transition: opacity .34s ease, transform .34s ease;
+}
+.slide.active { opacity: 1; pointer-events: auto; transform: none; }
+.slide.prev   { opacity: 0; transform: translateX(-32px); }
+.inner { width: 100%; max-width: 1080px; margin: 0 auto; }
+
+/* ---------- type ---------- */
+.pixel { font-family: 'Silkscreen', 'IBM Plex Mono', monospace; font-weight: 400; }
+.mono  { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+
+h1 { font-size: 34px; font-weight: 700; letter-spacing: -.025em; line-height: 1.12; }
+h2 { font-size: 20px; font-weight: 700; letter-spacing: -.012em; line-height: 1.25; }
+h3 { font-size: 14px; font-weight: 600; letter-spacing: -.004em; }
+
+.lede   { font-size: 16px; color: var(--ink-2); line-height: 1.55; max-width: 64ch; margin-top: 10px; }
+.note   { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.micro  { font-size: 11px; color: var(--ink-3); line-height: 1.45; }
+
+/* ---------- section marker ---------- */
+.marker {
+  display: flex; align-items: center; gap: 14px;
+  margin-bottom: 20px;
+}
+.marker .glyph {
+  width: 44px; height: 44px;
+  border: 2px solid currentColor;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Silkscreen', monospace; font-size: 22px; line-height: 1;
+  flex-shrink: 0;
+}
+.marker .label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.marker .label b { color: inherit; font-weight: 700; }
+
+.rule { height: 1px; background: var(--rule); margin: 22px 0; }
+.rule.ink { background: var(--ink); height: 2px; }
+
+/* ---------- panels ---------- */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  padding: 22px 24px;
+}
+.panel.tight { padding: 16px 18px; }
+.panel.hue { border-left-width: 3px; }
+
+.cols      { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.cols-3-2  { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; align-items: start; }
+.cols-2-3  { display: grid; grid-template-columns: 2fr 3fr; gap: 20px; align-items: start; }
+
+/* ---------- numbered steps (real sequence) ---------- */
+.steps { display: flex; flex-direction: column; gap: 11px; }
+.step  { display: grid; grid-template-columns: 22px 1fr; gap: 12px; font-size: 14px; line-height: 1.45; }
+.step .n {
+  font-family: 'Silkscreen', monospace; font-size: 12px;
+  color: var(--ink-3); padding-top: 2px;
+}
+.step strong { font-weight: 600; }
+
+/* ---------- code ---------- */
+pre {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  padding: 16px 18px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  line-height: 1.62;
+  overflow: auto;
+  max-height: 46vh;
+  tab-size: 4;
+}
+pre .cm { color: var(--ink-3); }
+pre .hl { font-weight: 600; }
+pre .kw { color: var(--ink-2); }
+
+/* ---------- data tags ---------- */
+.tag {
+  display: inline-block;
+  border: 1px solid var(--rule);
+  padding: 3px 9px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  background: var(--panel);
+}
+.tagrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.tag .k { color: var(--ink-3); }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; background: var(--panel); }
+th, td { border: 1px solid var(--rule); padding: 9px 13px; text-align: left; vertical-align: top; }
+th { background: var(--paper); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+td { font-size: 13.5px; }
+td.m, th.m { font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; }
+td .pl { font-family: 'Silkscreen', monospace; font-size: 12px; }
+
+/* ---------- pixel grids ---------- */
+.grid { display: inline-grid; gap: 0; border: 1px solid var(--ink); }
+.px {
+  width: 46px; height: 46px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(21,23,27,.10);
+  transition: background-color .22s linear, color .22s linear;
+}
+.px.sm { width: 34px; height: 34px; font-size: 11px; }
+.px.n  { font-variant-numeric: tabular-nums; }
+
+/* ---------- chains (Part C) ---------- */
+.bucket { display: grid; grid-template-columns: 34px 1fr; border: 1px solid var(--rule); background: var(--panel); }
+.bucket + .bucket { border-top: none; }
+.bucket .idx {
+  font-family: 'Silkscreen', monospace; font-size: 11px; color: var(--ink-3);
+  display: flex; align-items: center; justify-content: center;
+  border-right: 1px solid var(--rule); background: var(--paper);
+}
+.bucket .chain { display: flex; align-items: center; gap: 0; padding: 7px 9px; min-height: 40px; }
+.node {
+  border: 1px solid var(--ink);
+  padding: 4px 9px;
+  font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600;
+  background: var(--panel);
+}
+.link { width: 18px; height: 1px; background: var(--ink); }
+.nil  { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-3); padding-left: 7px; }
+
+/* ---------- RLE trace ---------- */
+.trace { display: flex; flex-direction: column; gap: 0; }
+.ptrs  { display: flex; height: 16px; }
+.ptrs span { width: 34px; text-align: center; font-family: 'Silkscreen', monospace; font-size: 10px; }
+.runs  { display: flex; gap: 7px; margin-top: 14px; min-height: 30px; align-items: center; flex-wrap: wrap; }
+.run {
+  border: 1px solid var(--ink);
+  padding: 4px 10px;
+  font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;
+}
+
+/* ---------- buttons ---------- */
+button {
+  font-family: 'Archivo', sans-serif; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--ink); background: var(--panel); color: var(--ink);
+  padding: 8px 15px; cursor: pointer;
+  transition: background-color .14s linear, color .14s linear;
+}
+button:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+button:disabled { border-color: var(--rule); color: var(--ink-3); cursor: default; }
+button:focus-visible, .sq:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.btnrow { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+/* ---------- footer: square progress + counter ---------- */
+.foot {
+  position: fixed; left: 72px; right: 72px; bottom: 30px;
+  display: flex; align-items: center; gap: 18px;
+}
+.track { display: flex; gap: 4px; }
+.sq {
+  width: 11px; height: 11px;
+  border: 1px solid var(--ink-3);
+  background: transparent; padding: 0; cursor: pointer;
+}
+.sq:hover { border-color: var(--ink); }
+.sq.on  { background: var(--ink); border-color: var(--ink); }
+.counter { font-family: 'Silkscreen', monospace; font-size: 11px; color: var(--ink-2); margin-left: auto; }
+.arrows { display: flex; gap: 0; }
+.arrows button { width: 30px; height: 26px; padding: 0; font-size: 14px; line-height: 1; }
+.arrows button + button { border-left: none; }
+
+/* ---------- title slide ---------- */
+.wordmark {
+  font-family: 'Silkscreen', monospace;
+  font-size: 74px; line-height: .95; letter-spacing: .01em;
+}
+.agenda { margin-top: 30px; }
+.byline { margin-top: 28px; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide, .px, button { transition: none; }
+}
+@media (max-width: 900px) {
+  .slide { padding: 32px 24px 84px; }
+  .foot { left: 24px; right: 24px; }
+  .cols, .cols-3-2, .cols-2-3 { grid-template-columns: 1fr; }
+  .wordmark { font-size: 40px; }
+  h1 { font-size: 26px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ======================= 0 · TITLE ======================= -->
+<section class="slide active">
+  <div class="inner">
+    <div class="wordmark">PIXEL<br>PAD</div>
+    <p class="lede" style="margin-top:18px;">A pixel art editor in C++. Four classic data structures, each written by hand instead of pulled from the STL.</p>
+
+    <div class="agenda">
+      <table>
+        <tr>
+          <td style="width:46px;"><span class="pixel" style="color:var(--a)">A</span></td>
+          <td style="width:30%;"><strong>Paint bucket</strong></td>
+          <td>Flood fill, breadth-first, over a hand-built circular queue</td>
+          <td class="m" style="width:16%;">O(R·C)</td>
+        </tr>
+        <tr>
+          <td><span class="pixel" style="color:var(--b)">B</span></td>
+          <td><strong>Area statistics</strong></td>
+          <td>Two-dimensional prefix sums with a zero-padded table</td>
+          <td class="m">O(1) / query</td>
+        </tr>
+        <tr>
+          <td><span class="pixel" style="color:var(--c)">C</span></td>
+          <td><strong>Colour counter</strong></td>
+          <td>Hash table, FNV-1a, separate chaining, doubling</td>
+          <td class="m">O(R·C)</td>
+        </tr>
+        <tr>
+          <td><span class="pixel" style="color:var(--d)">D</span></td>
+          <td><strong>Row compressor</strong></td>
+          <td>Run-length encoding driven by two pointers</td>
+          <td class="m">O(C) / row</td>
+        </tr>
+      </table>
+    </div>
+
+    <p class="byline">
+      Group Case Study 9 &nbsp;|&nbsp; Data Structures &amp; Algorithms II<br>
+      Somyajeet Singh &nbsp;|&nbsp; 150096725043 &nbsp;|&nbsp; B.Tech CSE, Semester III
+    </p>
+  </div>
+</section>
+
+<!-- ======================= 1 · WHAT IT HOLDS ======================= -->
+<section class="slide">
+  <div class="inner">
+    <h1>Two grids, eleven menu options</h1>
+    <p class="lede">The program keeps one picture and one brightness grid in a single <span class="mono">Session</span>. Every operation reads or rewrites those two arrays, so the four parts compose instead of sitting side by side.</p>
+    <div class="rule"></div>
+
+    <div class="cols">
+      <div class="panel">
+        <h3>Picture · 4 rows × 5 columns</h3>
+        <p class="micro" style="margin:4px 0 14px;">One colour name per pixel, stored flat in a vector</p>
+        <div class="grid" id="gridPicture" style="grid-template-columns:repeat(5,46px);"></div>
+        <p class="note" style="margin-top:14px;">Parts A, C and D all operate on this grid.</p>
+      </div>
+      <div class="panel">
+        <h3>Brightness · 3 × 3</h3>
+        <p class="micro" style="margin:4px 0 14px;">Integers 0–255, validated on load</p>
+        <div class="grid" id="gridBright" style="grid-template-columns:repeat(3,46px);"></div>
+        <p class="note" style="margin-top:14px;">Part B builds its prefix table from this grid alone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 2 · PART A CONCEPT ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--a)">
+      <div class="glyph pixel">A</div>
+      <div class="label">Part A <b style="color:var(--a)">/</b> Paint bucket</div>
+    </div>
+    <h1>A picture is a graph. Flood fill is a traversal.</h1>
+    <p class="lede">Each pixel is a vertex; edges join it to the four pixels sharing an edge with it. Recolouring a region is breadth-first search restricted to vertices holding the original colour.</p>
+    <div class="rule"></div>
+
+    <div class="cols-2-3">
+      <div class="panel hue" style="border-left-color:var(--a)">
+        <div class="steps">
+          <div class="step"><span class="n">01</span><span>Read the colour under the cursor. If it already equals the target, stop — nothing to do.</span></div>
+          <div class="step"><span class="n">02</span><span><strong>Recolour the start pixel, then push it.</strong> Painting happens at push time, never at pop time.</span></div>
+          <div class="step"><span class="n">03</span><span>Pop the front pixel. Test its four neighbours; keep only those still holding the original colour.</span></div>
+          <div class="step"><span class="n">04</span><span>Recolour each survivor and push it. Repeat until the queue drains.</span></div>
+        </div>
+        <div class="rule"></div>
+        <p class="note">Because a pixel is recoloured the instant it is queued, it can never match the original colour again, so it cannot be queued twice. That single decision is what keeps the traversal linear — no visited array is needed.</p>
+        <div class="tagrow">
+          <span class="tag"><span class="k">time</span> O(R·C)</span>
+          <span class="tag"><span class="k">space</span> O(R·C)</span>
+          <span class="tag"><span class="k">rescan</span> O(R·C·d)</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Fill the white region with yellow</h3>
+        <p class="micro" style="margin:4px 0 14px;">Starting at row 2, column 2</p>
+        <div class="grid" id="bfsGrid" style="grid-template-columns:repeat(5,46px);"></div>
+        <div class="btnrow">
+          <button id="bfsRun">Run the fill</button>
+          <button id="bfsReset">Reset the grid</button>
+        </div>
+        <p class="note mono" id="bfsStatus" style="margin-top:12px;min-height:38px;"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 3 · PART A CODE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--a)">
+      <div class="glyph pixel">A</div>
+      <div class="label">Part A <b style="color:var(--a)">/</b> Code</div>
+    </div>
+    <h1>The queue is an array that wraps</h1>
+    <div class="rule"></div>
+    <div class="cols">
+      <div>
+        <h3 style="margin-bottom:9px;">PixelQueue</h3>
+        <pre><span class="kw">class</span> PixelQueue {
+    vector&lt;int&gt; buf;
+    size_t head = 0, used = 0;
+<span class="kw">public</span>:
+    <span class="kw">explicit</span> PixelQueue(size_t cap) : buf(cap) {}
+
+    bool empty() <span class="kw">const</span> { <span class="kw">return</span> used == 0; }
+
+    <span class="kw">void</span> <span class="hl" style="color:var(--a)">push</span>(<span class="kw">int</span> id) {
+        buf[(head + used) % buf.size()] = id;
+        used++;
+    }
+    <span class="kw">int</span> <span class="hl" style="color:var(--a)">pop</span>() {
+        <span class="kw">int</span> id = buf[head];
+        head = (head + 1) % buf.size();
+        used--;
+        <span class="kw">return</span> id;
+    }
+};</pre>
+        <p class="note" style="margin-top:12px;">Capacity is fixed at <span class="mono">rows × cols</span>, which is provably enough: no pixel is ever pushed twice. The modulo makes the array circular, so <span class="mono">push</span> and <span class="mono">pop</span> are both constant time with no shifting.</p>
+      </div>
+      <div>
+        <h3 style="margin-bottom:9px;">floodFill</h3>
+        <pre><span class="kw">static int</span> <span class="hl" style="color:var(--a)">floodFill</span>(Picture&amp; img, <span class="kw">int</span> r, <span class="kw">int</span> c,
+                     <span class="kw">const</span> string&amp; to) {
+    <span class="kw">const</span> string from = img.at(r, c);
+    <span class="kw">if</span> (from == to) <span class="kw">return</span> 0;
+
+    <span class="kw">static const int</span> dr[4] = {-1, 1, 0, 0};
+    <span class="kw">static const int</span> dc[4] = { 0, 0,-1, 1};
+
+    PixelQueue q(img.rows * img.cols);
+    img.at(r, c) = to;              <span class="cm">// paint, then</span>
+    q.push(r * img.cols + c);       <span class="cm">// enqueue</span>
+
+    <span class="kw">int</span> changed = 0;
+    <span class="kw">while</span> (!q.empty()) {
+        <span class="kw">int</span> id = q.pop(); changed++;
+        <span class="kw">int</span> pr = id / img.cols, pc = id % img.cols;
+        <span class="kw">for</span> (<span class="kw">int</span> k = 0; k &lt; 4; k++) {
+            <span class="kw">int</span> nr = pr + dr[k], nc = pc + dc[k];
+            <span class="kw">if</span> (nr &lt; 0 || nr &gt;= img.rows ||
+                nc &lt; 0 || nc &gt;= img.cols)   <span class="kw">continue</span>;
+            <span class="kw">if</span> (img.at(nr, nc) != from)      <span class="kw">continue</span>;
+            img.at(nr, nc) = to;
+            q.push(nr * img.cols + nc);
+        }
+    }
+    <span class="kw">return</span> changed;
+}</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 4 · PART B CONCEPT ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--b)">
+      <div class="glyph pixel">B</div>
+      <div class="label">Part B <b style="color:var(--b)">/</b> Area statistics</div>
+    </div>
+    <h1>Pay once at build time, read four cells forever</h1>
+    <p class="lede">Cell <span class="mono">P[r][c]</span> stores the sum of every value above and to the left of it. Any rectangle is then the difference of four of those corners.</p>
+    <div class="rule"></div>
+
+    <div class="cols-2-3">
+      <div class="panel hue" style="border-left-color:var(--b)">
+        <h3>Build</h3>
+        <pre style="margin-top:8px;">P[r][c] = value
+        + P[r-1][c]
+        + P[r][c-1]
+        <span class="hl" style="color:var(--b)">- P[r-1][c-1]</span>   <span class="cm">// added twice</span></pre>
+        <h3 style="margin-top:18px;">Query, rows r1–r2 and columns c1–c2</h3>
+        <pre style="margin-top:8px;">sum = P[r2][c2]
+    - P[r1-1][c2]
+    - P[r2][c1-1]
+    <span class="hl" style="color:var(--b)">+ P[r1-1][c1-1]</span>  <span class="cm">// removed twice</span></pre>
+        <div class="rule"></div>
+        <p class="note">Row 0 and column 0 are left as zeros. That padding is why <span class="mono">P[r1-1][c1-1]</span> is always a legal read, which removes every boundary test from the query.</p>
+        <div class="tagrow">
+          <span class="tag"><span class="k">build</span> O(R·C)</span>
+          <span class="tag"><span class="k">query</span> O(1)</span>
+          <span class="tag"><span class="k">brute</span> O(rows·cols)</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Prefix table for the 3 × 3 brightness grid</h3>
+        <p class="micro" style="margin:4px 0 14px;">Querying rows 2–3, columns 2–3</p>
+        <div class="grid" id="prefixGrid" style="grid-template-columns:repeat(4,46px);"></div>
+        <div class="rule"></div>
+        <p class="mono" style="font-size:19px;font-weight:600;">45 − 6 − 12 + 1 = 28</p>
+        <p class="note" style="margin-top:8px;">The four brightness values inside that rectangle are 5, 6, 8 and 9. They sum to 28, and the average is 7.00 — four table reads instead of four grid reads, and the gap widens with every larger rectangle.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 5 · PART B CODE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--b)">
+      <div class="glyph pixel">B</div>
+      <div class="label">Part B <b style="color:var(--b)">/</b> Code</div>
+    </div>
+    <h1>AreaStats</h1>
+    <div class="rule"></div>
+    <div class="cols">
+      <div>
+        <h3 style="margin-bottom:9px;">One pass to build</h3>
+        <pre><span class="kw">void</span> <span class="hl" style="color:var(--b)">build</span>(<span class="kw">const</span> Brightness&amp; b) {
+    R = b.rows; C = b.cols;
+    P.assign((R + 1) * (C + 1), 0);   <span class="cm">// zero pad</span>
+
+    <span class="kw">for</span> (<span class="kw">int</span> r = 1; r &lt;= R; r++)
+        <span class="kw">for</span> (<span class="kw">int</span> c = 1; c &lt;= C; c++)
+            cell(r, c) = b.at(r - 1, c - 1)
+                       + cell(r - 1, c)
+                       + cell(r, c - 1)
+                       - cell(r - 1, c - 1);
+}</pre>
+        <p class="note" style="margin-top:12px;">The table is <span class="mono">(R+1) × (C+1)</span> and one-based, so grid coordinates shift by one on read. Sums accumulate in <span class="mono">long long</span> — a 4000 × 4000 grid of 255s overflows a 32-bit int.</p>
+      </div>
+      <div>
+        <h3 style="margin-bottom:9px;">Constant-time read</h3>
+        <pre><span class="kw">long long</span> <span class="hl" style="color:var(--b)">sum</span>(<span class="kw">int</span> r1, <span class="kw">int</span> c1,
+              <span class="kw">int</span> r2, <span class="kw">int</span> c2) <span class="kw">const</span> {
+    <span class="kw">return</span> get(r2,     c2)
+         - get(r1 - 1, c2)
+         - get(r2,     c1 - 1)
+         + get(r1 - 1, c1 - 1);
+}
+
+<span class="kw">double</span> <span class="hl" style="color:var(--b)">average</span>(<span class="kw">int</span> r1, <span class="kw">int</span> c1,
+                <span class="kw">int</span> r2, <span class="kw">int</span> c2) <span class="kw">const</span> {
+    <span class="kw">return</span> (<span class="kw">double</span>)sum(r1, c1, r2, c2)
+         / ((r2 - r1 + 1) * (c2 - c1 + 1));
+}</pre>
+        <h3 style="margin:18px 0 9px;">What it is measured against</h3>
+        <pre><span class="cm">// benchmark counterpart: add every cell</span>
+<span class="kw">long long</span> sumBrute(<span class="kw">const</span> Brightness&amp; b,
+                   <span class="kw">int</span> r1, <span class="kw">int</span> c1,
+                   <span class="kw">int</span> r2, <span class="kw">int</span> c2);</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 6 · PART C CONCEPT ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--c)">
+      <div class="glyph pixel">C</div>
+      <div class="label">Part C <b style="color:var(--c)">/</b> Colour counter</div>
+    </div>
+    <h1>The sample picture really does collide</h1>
+    <p class="lede">Colours are arbitrary strings — a name today, a hex code tomorrow — so an indexed array is out. The hash is computed with FNV-1a and reduced modulo the bucket count; equal buckets are resolved by chaining.</p>
+    <div class="rule"></div>
+
+    <div class="cols">
+      <div class="panel">
+        <h3>Eight buckets, four colours, two chains</h3>
+        <p class="micro" style="margin:4px 0 14px;">Chains grow at the head, so the newer key comes first</p>
+        <div id="buckets"></div>
+        <p class="note" style="margin-top:14px;">With this program's constants, <span class="mono">R</span> and <span class="mono">B</span> both reduce to bucket 3, and <span class="mono">G</span> and <span class="mono">W</span> both reduce to bucket 4. Four distinct colours against eight buckets never reaches the growth threshold, so the table stays at eight and every lookup walks a chain of at most two.</p>
+      </div>
+      <div class="panel hue" style="border-left-color:var(--c)">
+        <div class="steps">
+          <div class="step"><span class="n">01</span><span>Hash the colour, reduce modulo the bucket count, walk that chain looking for an equal key.</span></div>
+          <div class="step"><span class="n">02</span><span>Found it — increment the count and return. One pixel, one probe.</span></div>
+          <div class="step"><span class="n">03</span><span>Not found — if the distinct count has reached the bucket count, <strong>double and rehash everything</strong> first.</span></div>
+          <div class="step"><span class="n">04</span><span>Insert a fresh node at the head of its chain, and record the pointer in a <span class="mono">seen</span> array.</span></div>
+        </div>
+        <div class="rule"></div>
+        <p class="note">That <span class="mono">seen</span> array is the quiet detail. Bucket order changes whenever the table doubles, so iterating buckets would print colours in a different order on different inputs. Iterating <span class="mono">seen</span> prints them in first-encountered order, every time.</p>
+        <div class="tagrow">
+          <span class="tag"><span class="k">average</span> O(R·C)</span>
+          <span class="tag"><span class="k">list scan</span> O(R·C·K)</span>
+          <span class="tag"><span class="k">space</span> O(K)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 7 · PART C CODE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--c)">
+      <div class="glyph pixel">C</div>
+      <div class="label">Part C <b style="color:var(--c)">/</b> Code</div>
+    </div>
+    <h1>ColourTable</h1>
+    <div class="rule"></div>
+    <div class="cols">
+      <div>
+        <h3 style="margin-bottom:9px;">Hash, then insert or increment</h3>
+        <pre><span class="kw">static</span> size_t <span class="hl" style="color:var(--c)">fnv1a</span>(<span class="kw">const</span> string&amp; s) {
+    size_t h = 1469598103934665603ULL;
+    <span class="kw">for</span> (<span class="kw">unsigned char</span> c : s) {
+        h ^= c;
+        h *= 1099511628211ULL;
+    }
+    <span class="kw">return</span> h;
+}
+
+<span class="kw">void</span> <span class="hl" style="color:var(--c)">add</span>(<span class="kw">const</span> string&amp; key) {
+    <span class="cm">// walk the chain for this bucket</span>
+    <span class="kw">for</span> (Node* n = slot[fnv1a(key) % slot.size()];
+         n; n = n-&gt;next)
+        <span class="kw">if</span> (n-&gt;key == key) { n-&gt;count++; <span class="kw">return</span>; }
+
+    <span class="cm">// a new colour: grow before inserting</span>
+    <span class="kw">if</span> (seen.size() &gt;= slot.size()) grow();
+    size_t i = fnv1a(key) % slot.size();
+    slot[i] = <span class="kw">new</span> Node{key, 1, slot[i]};
+    seen.push_back(slot[i]);
+}</pre>
+      </div>
+      <div>
+        <h3 style="margin-bottom:9px;">Double the buckets, rehash the nodes</h3>
+        <pre><span class="kw">void</span> <span class="hl" style="color:var(--c)">grow</span>() {
+    vector&lt;Node*&gt; prev(slot.size() * 2, <span class="kw">nullptr</span>);
+    prev.swap(slot);
+    <span class="kw">for</span> (Node* n : prev)
+        <span class="kw">while</span> (n) {
+            Node* nx = n-&gt;next;
+            size_t i = fnv1a(n-&gt;key) % slot.size();
+            n-&gt;next = slot[i];
+            slot[i] = n;
+            n = nx;
+        }
+}</pre>
+        <p class="note" style="margin-top:12px;">Nodes are relinked, not reallocated, so the pointers held in <span class="mono">seen</span> stay valid across a growth. Doubling costs O(K) and happens at most log₂K times, so the cost amortises to a constant per insertion.</p>
+        <h3 style="margin:18px 0 9px;">Counting the picture</h3>
+        <pre><span class="kw">for</span> (<span class="kw">const</span> string&amp; c : img.px)
+    table.add(c);        <span class="cm">// one pass, 20 pixels</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 8 · PART D CONCEPT ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--d)">
+      <div class="glyph pixel">D</div>
+      <div class="label">Part D <b style="color:var(--d)">/</b> Row compressor</div>
+    </div>
+    <h1>Two pointers, one pass, nothing lost</h1>
+    <p class="lede"><span class="mono">i</span> marks where the current run began. <span class="mono">j</span> runs ahead while the colour holds. When it stops, the run is <span class="mono">(colour at i, j − i)</span> and <span class="mono">i</span> jumps to <span class="mono">j</span>.</p>
+    <div class="rule"></div>
+
+    <div class="cols">
+      <div class="panel">
+        <h3>Encoding row 1</h3>
+        <p class="micro" style="margin:4px 0 14px;">Pixels dim once their run has been emitted</p>
+        <div class="trace" id="rleTrace"></div>
+        <div class="btnrow">
+          <button id="rleToggle">Pause the trace</button>
+        </div>
+      </div>
+      <div class="panel hue" style="border-left-color:var(--d)">
+        <h3>Every row of the sample</h3>
+        <table style="margin-top:10px;">
+          <tr><th class="m">row</th><th class="m">pixels</th><th class="m">runs</th><th class="m">stored</th></tr>
+          <tr><td class="m">1</td><td class="m">R R B B B</td><td class="m">R2 B3</td><td class="m">4 of 5</td></tr>
+          <tr><td class="m">2</td><td class="m">R W W B G</td><td class="m">R1 W2 B1 G1</td><td class="m">8 of 5</td></tr>
+          <tr><td class="m">3</td><td class="m">R W W G G</td><td class="m">R1 W2 G2</td><td class="m">6 of 5</td></tr>
+          <tr><td class="m">4</td><td class="m">R R R G G</td><td class="m">R3 G2</td><td class="m">4 of 5</td></tr>
+        </table>
+        <p class="note" style="margin-top:14px;">Row 2 is the honest case: four runs need eight stored values to describe five pixels. Run-length encoding wins on flat artwork and loses on busy artwork, which is exactly why real formats that use it — BMP, PCX, TGA — keep an uncompressed mode alongside.</p>
+        <div class="tagrow">
+          <span class="tag"><span class="k">encode</span> O(C)</span>
+          <span class="tag"><span class="k">decode</span> O(C)</span>
+          <span class="tag"><span class="k">worst</span> 2C stored</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 9 · PART D CODE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <div class="marker" style="color:var(--d)">
+      <div class="glyph pixel">D</div>
+      <div class="label">Part D <b style="color:var(--d)">/</b> Code</div>
+    </div>
+    <h1>Encode and decode</h1>
+    <div class="rule"></div>
+    <div class="cols">
+      <div>
+        <h3 style="margin-bottom:9px;">encodeRow</h3>
+        <pre><span class="kw">struct</span> Run { string colour; <span class="kw">int</span> len; };
+
+<span class="kw">static</span> vector&lt;Run&gt; <span class="hl" style="color:var(--d)">encodeRow</span>(<span class="kw">const</span> Picture&amp; img,
+                                 <span class="kw">int</span> r) {
+    vector&lt;Run&gt; out;
+    <span class="kw">int</span> i = 0;
+    <span class="kw">while</span> (i &lt; img.cols) {
+        <span class="kw">int</span> <span class="hl" style="color:var(--d)">j = i</span>;
+        <span class="kw">while</span> (j &lt; img.cols
+            &amp;&amp; img.at(r, j) == img.at(r, i))
+            j++;
+        out.push_back({img.at(r, i), <span class="hl" style="color:var(--d)">j - i</span>});
+        <span class="hl" style="color:var(--d)">i = j</span>;
+    }
+    <span class="kw">return</span> out;
+}</pre>
+        <p class="note" style="margin-top:12px;">The nesting is misleading. <span class="mono">j</span> only ever moves forward and <span class="mono">i</span> only ever jumps to where <span class="mono">j</span> stopped, so across both loops each pixel is read a constant number of times — linear, not quadratic.</p>
+      </div>
+      <div>
+        <h3 style="margin-bottom:9px;">decodeRow</h3>
+        <pre><span class="kw">static</span> vector&lt;string&gt; <span class="hl" style="color:var(--d)">decodeRow</span>(
+                      <span class="kw">const</span> vector&lt;Run&gt;&amp; runs) {
+    vector&lt;string&gt; row;
+    <span class="kw">for</span> (<span class="kw">const</span> Run&amp; r : runs)
+        <span class="kw">for</span> (<span class="kw">int</span> k = 0; k &lt; r.len; k++)
+            row.push_back(r.colour);
+    <span class="kw">return</span> row;
+}</pre>
+        <div class="rule"></div>
+        <h3>Why it is lossless</h3>
+        <p class="note" style="margin-top:8px;">Encoding partitions the row: the runs are contiguous, non-overlapping, and their lengths sum to <span class="mono">cols</span>. Decoding replays each run in order, so it reconstructs exactly that partition. Menu option 9 checks it on real data — decode the compressed rows and compare against the original grid, cell by cell.</p>
+        <p class="mono" style="margin-top:14px;font-size:14px;font-weight:600;">decode(encode(row)) == row</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 10 · COST TABLE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <h1>What each part costs</h1>
+    <p class="lede">Every part ships with the slow version beside it, so the comparison in menu option 11 is measured rather than asserted.</p>
+    <div class="rule"></div>
+    <table>
+      <tr>
+        <th style="width:40px;"></th><th style="width:19%;">Part</th><th>Structure</th>
+        <th class="m">This build</th><th class="m">Naive version</th><th class="m">Space</th>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--a)">A</span></td>
+        <td><strong>Paint bucket</strong></td>
+        <td>Circular queue, breadth-first</td>
+        <td class="m">O(R·C)</td>
+        <td class="m">O(R·C·d)</td>
+        <td class="m">O(R·C)</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--b)">B</span></td>
+        <td><strong>Area statistics</strong></td>
+        <td>Zero-padded prefix table</td>
+        <td class="m">O(1) per query</td>
+        <td class="m">O(rows·cols)</td>
+        <td class="m">O(R·C)</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--c)">C</span></td>
+        <td><strong>Colour counter</strong></td>
+        <td>Hash table, separate chaining</td>
+        <td class="m">O(R·C) average</td>
+        <td class="m">O(R·C·K)</td>
+        <td class="m">O(K)</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--d)">D</span></td>
+        <td><strong>Row compressor</strong></td>
+        <td>Two pointers over one row</td>
+        <td class="m">O(C) per row</td>
+        <td class="m">already linear</td>
+        <td class="m">O(runs)</td>
+      </tr>
+    </table>
+    <div class="rule"></div>
+    <div class="cols">
+      <p class="note"><strong>d</strong> is how deep the region runs from the starting pixel — the rescan version re-sweeps the whole grid once per layer of depth. <strong>K</strong> is the number of distinct colours; the linear-list counter rescans its list for every pixel.</p>
+      <p class="note">Part D has no faster rival to beat: reading a row is unavoidably linear. Its benchmark measures something different — how run count responds to the picture, from one run on a flat row to one run per pixel on a checkerboard.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 11 · DERIVED COUNTS ======================= -->
+<section class="slide">
+  <div class="inner">
+    <h1>The same costs as counted operations</h1>
+    <p class="lede">Figures below are arithmetic from the complexities on the previous slide, for the stated grid sizes. They are operation counts, not timings — run menu option 11 for the timings on the machine in front of you.</p>
+    <div class="rule"></div>
+    <table>
+      <tr>
+        <th style="width:40px;"></th><th>Scenario</th>
+        <th class="m">This build</th><th class="m">Naive version</th><th class="m">Ratio</th>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--a)">A</span></td>
+        <td>300 × 300 grid, one region 100 pixels deep<br><span class="micro">counting pixel visits</span></td>
+        <td class="m">90,000</td>
+        <td class="m">9,000,000</td>
+        <td class="m">100×</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--b)">B</span></td>
+        <td>1000 × 1000 grid, one 500 × 500 rectangle<br><span class="micro">counting cell reads, after the build</span></td>
+        <td class="m">4</td>
+        <td class="m">250,000</td>
+        <td class="m">62,500×</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--b)">B</span></td>
+        <td>The same rectangle, queried 1,000 times<br><span class="micro">build cost of 1,000,000 paid once</span></td>
+        <td class="m">1,004,000</td>
+        <td class="m">250,000,000</td>
+        <td class="m">249×</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--c)">C</span></td>
+        <td>300 × 300 grid, 16 distinct colours<br><span class="micro">counting key comparisons</span></td>
+        <td class="m">≈ 90,000</td>
+        <td class="m">≈ 720,000</td>
+        <td class="m">8×</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--d)">D</span></td>
+        <td>One 500-pixel row, flat<br><span class="micro">counting stored values</span></td>
+        <td class="m">2</td>
+        <td class="m">500</td>
+        <td class="m">250×</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--d)">D</span></td>
+        <td>One 500-pixel row, alternating colours<br><span class="micro">the case where compression costs more</span></td>
+        <td class="m">1,000</td>
+        <td class="m">500</td>
+        <td class="m">0.5×</td>
+      </tr>
+    </table>
+    <p class="note" style="margin-top:16px;">The last row is worth saying out loud: on a checkerboard the compressor stores twice as much as the raw row. Knowing where an algorithm loses is part of knowing when to use it.</p>
+  </div>
+</section>
+
+<!-- ======================= 12 · ARCHITECTURE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <h1>One session, shared by all four parts</h1>
+    <p class="lede">Nothing is passed between parts as a file or a copy. They read and write the same two grids inside one <span class="mono">Session</span>, which is what makes the operations compose.</p>
+    <div class="rule"></div>
+
+    <div class="cols-3-2">
+      <div>
+        <table>
+          <tr><th style="width:36%;">Session holds</th><th>Written by</th><th>Read by</th></tr>
+          <tr>
+            <td class="m">Picture picture</td>
+            <td>Load, <span class="pl" style="color:var(--a)">A</span> paint</td>
+            <td><span class="pl" style="color:var(--a)">A</span> <span class="pl" style="color:var(--c)">C</span> <span class="pl" style="color:var(--d)">D</span></td>
+          </tr>
+          <tr>
+            <td class="m">Brightness bright</td>
+            <td>Load</td>
+            <td><span class="pl" style="color:var(--b)">B</span></td>
+          </tr>
+          <tr>
+            <td class="m">AreaStats stats</td>
+            <td><span class="pl" style="color:var(--b)">B</span> build</td>
+            <td><span class="pl" style="color:var(--b)">B</span> query</td>
+          </tr>
+          <tr>
+            <td class="m">vector&lt;vector&lt;Run&gt;&gt; packed</td>
+            <td><span class="pl" style="color:var(--d)">D</span> encode</td>
+            <td><span class="pl" style="color:var(--d)">D</span> decode and verify</td>
+          </tr>
+        </table>
+        <div class="rule"></div>
+        <p class="note"><strong>The ordering that follows from it.</strong> Paint with A and the picture changes underneath C and D — so counting colours afterwards returns different totals, and recompressing produces different runs. B is independent, because it is the only part touching the brightness grid. A demo that paints, then counts, then compresses shows all three facts in one pass.</p>
+      </div>
+
+      <div class="panel">
+        <h3>Menu</h3>
+        <pre style="margin-top:10px;max-height:none;"> 1  Load the sample grids
+ 2  Load a picture from file
+ 3  Load a brightness grid from file
+ 4  Show picture, grid and prefix table
+ <span class="hl" style="color:var(--a)">5  Paint bucket                 A</span>
+ <span class="hl" style="color:var(--b)">6  Rectangle brightness         B</span>
+ <span class="hl" style="color:var(--c)">7  Colour counter               C</span>
+ <span class="hl" style="color:var(--d)">8  Compress rows                D</span>
+ <span class="hl" style="color:var(--d)">9  Decode rows and check        D</span>
+10  Run the full sample
+11  Benchmark against brute force
+ 0  Exit</pre>
+        <p class="note" style="margin-top:12px;">Option 10 runs all four parts over the sample in sequence — the fastest way to show the whole program working.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 13 · CLOSE ======================= -->
+<section class="slide">
+  <div class="inner">
+    <h1>Four structures, chosen rather than reached for</h1>
+    <div class="rule ink"></div>
+    <table>
+      <tr>
+        <td style="width:46px;"><span class="pl" style="color:var(--a)">A</span></td>
+        <td style="width:30%;"><strong>A grid is a graph</strong></td>
+        <td>Recolouring at push time is what removes the visited array and keeps flood fill linear.</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--b)">B</span></td>
+        <td><strong>Precomputation moves cost</strong></td>
+        <td>One O(R·C) pass turns every later rectangle query into four reads. It pays off from the second query onward.</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--c)">C</span></td>
+        <td><strong>Hashing buys arbitrary keys</strong></td>
+        <td>Chaining absorbs the collisions the sample actually produces; doubling keeps the chains short as colours accumulate.</td>
+      </tr>
+      <tr>
+        <td><span class="pl" style="color:var(--d)">D</span></td>
+        <td><strong>Two pointers read structure</strong></td>
+        <td>One linear pass finds every run — and the worst case tells you when not to compress at all.</td>
+      </tr>
+    </table>
+    <div class="rule"></div>
+    <p class="lede">Roughly 700 lines of C++. No STL container does the work: the queue, the prefix table, the hash table and the run list are all written out, measured against a brute-force counterpart, and verified on the sample data.</p>
+    <p class="byline">Somyajeet Singh &nbsp;|&nbsp; 150096725043 &nbsp;|&nbsp; B.Tech CSE, Semester III</p>
+  </div>
+</section>
+
+<!-- ======================= CHROME ======================= -->
+<div class="foot">
+  <div class="arrows">
+    <button id="prev" aria-label="Previous slide">&#8592;</button>
+    <button id="next" aria-label="Next slide">&#8594;</button>
+  </div>
+  <div class="track" id="track"></div>
+  <div class="counter" id="counter"></div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------- palette shared with the markup ---------- */
+var PX = { R:'#D8453F', B:'#2F6DB5', G:'#3E9B4F', W:'#F2F2EE', Y:'#E8B51F' };
+var FG = { R:'#FFFFFF', B:'#FFFFFF', G:'#FFFFFF', W:'#5C6168', Y:'#15171B' };
+
+var PICTURE = [
+  ['R','R','B','B','B'],
+  ['R','W','W','B','G'],
+  ['R','W','W','G','G'],
+  ['R','R','R','G','G']
+];
+var BRIGHT = [[1,2,3],[4,5,6],[7,8,9]];
+
+var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* =====================================================================
+   Slide engine
+   ===================================================================== */
+var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+var total = slides.length;
+var at = 0;
+
+var track = document.getElementById('track');
+slides.forEach(function (s, i) {
+  var b = document.createElement('button');
+  b.className = 'sq';
+  b.setAttribute('aria-label', 'Slide ' + (i + 1));
+  b.addEventListener('click', function () { show(i); });
+  track.appendChild(b);
+});
+var squares = Array.prototype.slice.call(track.children);
+
+function show(n) {
+  if (n < 0 || n >= total) return;
+  at = n;
+  slides.forEach(function (s, i) {
+    s.classList.toggle('active', i === n);
+    s.classList.toggle('prev', i < n);
+  });
+  squares.forEach(function (q, i) { q.classList.toggle('on', i <= n); });
+  document.getElementById('counter').textContent =
+    String(n + 1).padStart(2, '0') + ' / ' + total;
+  document.getElementById('prev').disabled = n === 0;
+  document.getElementById('next').disabled = n === total - 1;
+  // the RLE trace only runs while its slide is on screen
+  if (n === 8) { rleStart(); } else { rleStop(); }
+}
+
+document.getElementById('prev').addEventListener('click', function () { show(at - 1); });
+document.getElementById('next').addEventListener('click', function () { show(at + 1); });
+
+document.addEventListener('keydown', function (e) {
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); show(at + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(at - 1); }
+  else if (e.key === 'Home') { e.preventDefault(); show(0); }
+  else if (e.key === 'End') { e.preventDefault(); show(total - 1); }
+});
+
+var swipeX = null;
+document.addEventListener('touchstart', function (e) { swipeX = e.touches[0].clientX; }, { passive: true });
+document.addEventListener('touchend', function (e) {
+  if (swipeX === null) return;
+  var dx = e.changedTouches[0].clientX - swipeX;
+  if (Math.abs(dx) > 55) show(at + (dx < 0 ? 1 : -1));
+  swipeX = null;
+}, { passive: true });
+
+/* =====================================================================
+   Static grids
+   ===================================================================== */
+function cell(text, bg, fg, extra) {
+  var d = document.createElement('div');
+  d.className = 'px' + (extra || '');
+  d.style.background = bg;
+  d.style.color = fg;
+  d.textContent = text;
+  return d;
+}
+
+function drawPicture(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = '';
+  for (var r = 0; r < 4; r++)
+    for (var c = 0; c < 5; c++) {
+      var k = PICTURE[r][c];
+      el.appendChild(cell(k, PX[k], FG[k]));
+    }
+}
+
+function drawBright(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = '';
+  // value 1..9 mapped onto a single-hue ramp, not a rainbow
+  for (var r = 0; r < 3; r++)
+    for (var c = 0; c < 3; c++) {
+      var v = BRIGHT[r][c];
+      var t = (v - 1) / 8;                       // 0 .. 1
+      var light = 96 - t * 58;                   // 96% .. 38%
+      el.appendChild(cell(v, 'hsl(28 62% ' + light + '%)',
+                          t > 0.55 ? '#FFFFFF' : '#15171B', ' n'));
+    }
+}
+
+function drawPrefix(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  var P = [[0,0,0,0],[0,1,3,6],[0,5,12,21],[0,12,27,45]];
+  var mark = { '3,3':'+', '1,1':'+', '1,3':'-', '3,1':'-' };
+  el.innerHTML = '';
+  for (var r = 0; r < 4; r++)
+    for (var c = 0; c < 4; c++) {
+      var key = r + ',' + c;
+      var m = mark[key];
+      var d = document.createElement('div');
+      d.className = 'px n';
+      if (m) {
+        d.style.background = m === '+' ? 'var(--b)' : 'var(--panel)';
+        d.style.color = m === '+' ? '#FFFFFF' : 'var(--b)';
+        d.style.boxShadow = 'inset 0 0 0 2px var(--b)';
+        d.innerHTML = '<span style="font-size:10px;opacity:.75;margin-right:2px;">' +
+                      (m === '+' ? '+' : '−') + '</span>' + P[r][c];
+      } else {
+        d.style.background = 'var(--paper)';
+        d.style.color = 'var(--ink-3)';
+        d.textContent = P[r][c];
+      }
+      el.appendChild(d);
+    }
+}
+
+/* =====================================================================
+   Part A — flood fill, animated
+   ===================================================================== */
+var bfs = { grid: null, running: false, timer: null };
+
+function bfsDraw() {
+  var el = document.getElementById('bfsGrid');
+  el.innerHTML = '';
+  for (var r = 0; r < 4; r++)
+    for (var c = 0; c < 5; c++) {
+      var k = bfs.grid[r][c];
+      var d = cell(k, PX[k], FG[k]);
+      d.id = 'b' + r + c;
+      el.appendChild(d);
+    }
+}
+
+function bfsPaint(r, c, k) {
+  bfs.grid[r][c] = k;
+  var d = document.getElementById('b' + r + c);
+  if (d) { d.style.background = PX[k]; d.style.color = FG[k]; d.textContent = k; }
+}
+
+function bfsReset() {
+  bfs.running = false;
+  if (bfs.timer) { clearTimeout(bfs.timer); bfs.timer = null; }
+  bfs.grid = PICTURE.map(function (row) { return row.slice(); });
+  bfsDraw();
+  document.getElementById('bfsStatus').textContent = '';
+  document.getElementById('bfsRun').disabled = false;
+}
+
+function bfsRun() {
+  bfsReset();
+  bfs.running = true;
+  document.getElementById('bfsRun').disabled = true;
+
+  var from = 'W', to = 'Y';
+  var dr = [-1, 1, 0, 0], dc = [0, 0, -1, 1];
+  var queue = [[1, 1]];
+  var changed = 0;
+  var status = document.getElementById('bfsStatus');
+
+  bfsPaint(1, 1, to);
+  status.textContent = 'push (2,2) — painted on the way in';
+
+  function step() {
+    if (!bfs.running) return;
+    if (!queue.length) {
+      status.textContent = 'queue empty — ' + changed + ' pixels changed';
+      document.getElementById('bfsRun').disabled = false;
+      return;
+    }
+    var p = queue.shift(), r = p[0], c = p[1];
+    changed++;
+    var pushed = [];
+    for (var k = 0; k < 4; k++) {
+      var nr = r + dr[k], nc = c + dc[k];
+      if (nr < 0 || nr > 3 || nc < 0 || nc > 4) continue;
+      if (bfs.grid[nr][nc] !== from) continue;
+      bfsPaint(nr, nc, to);
+      queue.push([nr, nc]);
+      pushed.push('(' + (nr + 1) + ',' + (nc + 1) + ')');
+    }
+    status.textContent = 'pop (' + (r + 1) + ',' + (c + 1) + ')  —  ' +
+      (pushed.length ? 'push ' + pushed.join(' ') : 'no new neighbours') +
+      '  —  queue holds ' + queue.length;
+    bfs.timer = setTimeout(step, reduce ? 90 : 620);
+  }
+  bfs.timer = setTimeout(step, reduce ? 90 : 620);
+}
+
+/* =====================================================================
+   Part C — real bucket chains
+   ===================================================================== */
+function drawBuckets() {
+  var el = document.getElementById('buckets');
+  if (!el) return;
+  // computed from this program's own FNV-1a constants, modulo 8
+  var chains = { 3: [['B', 4], ['R', 7]], 4: [['G', 5], ['W', 4]] };
+  el.innerHTML = '';
+  for (var i = 0; i < 8; i++) {
+    var row = document.createElement('div');
+    row.className = 'bucket';
+    var idx = document.createElement('div');
+    idx.className = 'idx';
+    idx.textContent = i;
+    var chain = document.createElement('div');
+    chain.className = 'chain';
+    if (chains[i]) {
+      chains[i].forEach(function (pair, n) {
+        if (n) { var l = document.createElement('div'); l.className = 'link'; chain.appendChild(l); }
+        var node = document.createElement('div');
+        node.className = 'node';
+        node.style.borderColor = PX[pair[0]];
+        node.style.color = pair[0] === 'W' ? '#5C6168' : PX[pair[0]];
+        node.textContent = pair[0] + ' → ' + pair[1];
+        chain.appendChild(node);
+      });
+      var nil = document.createElement('span');
+      nil.className = 'nil';
+      nil.textContent = 'nullptr';
+      chain.appendChild(nil);
+    } else {
+      var empty = document.createElement('span');
+      empty.className = 'nil';
+      empty.textContent = 'nullptr';
+      chain.appendChild(empty);
+    }
+    row.appendChild(idx);
+    row.appendChild(chain);
+    el.appendChild(row);
+  }
+}
+
+/* =====================================================================
+   Part D — two-pointer trace
+   ===================================================================== */
+var ROW = ['R', 'R', 'B', 'B', 'B'];
+var rle = { frames: [], f: 0, timer: null, paused: false };
+
+function rleFrames() {
+  var frames = [], runs = [], i = 0;
+  while (i < ROW.length) {
+    var j = i;
+    frames.push({ i: i, j: j, runs: runs.slice() });
+    while (j < ROW.length && ROW[j] === ROW[i]) {
+      j++;
+      frames.push({ i: i, j: j, runs: runs.slice() });
+    }
+    runs.push({ c: ROW[i], n: j - i });
+    frames.push({ i: i, j: j, runs: runs.slice(), emit: true });
+    i = j;
+  }
+  frames.push({ i: ROW.length, j: ROW.length, runs: runs.slice(), done: true });
+  return frames;
+}
+
+function rleRender(fr) {
+  var el = document.getElementById('rleTrace');
+  if (!el) return;
+  var ptrs = '', row = '', runs = '';
+  for (var k = 0; k < ROW.length; k++) {
+    var tip = (k === fr.i && k === fr.j) ? 'i j' : (k === fr.i ? 'i' : (k === fr.j ? 'j' : ''));
+    var col = (k === fr.j && k !== fr.i) ? 'var(--b)' : 'var(--d)';
+    ptrs += '<span style="color:' + col + '">' + tip + '</span>';
+    var inRun = k >= fr.i && k < fr.j;
+    row += '<div class="px sm" style="background:' + PX[ROW[k]] +
+           ';color:' + FG[ROW[k]] +
+           ';opacity:' + (k < fr.i ? '.3' : '1') +
+           ';box-shadow:inset 0 0 0 ' + (inRun ? '2px var(--d)' : '1px rgba(21,23,27,.10)') + '">' +
+           ROW[k] + '</div>';
+  }
+  for (var n = 0; n < fr.runs.length; n++) {
+    var r = fr.runs[n];
+    runs += '<span class="run" style="border-color:' + PX[r.c] +
+            ';color:' + (r.c === 'W' ? '#5C6168' : PX[r.c]) + '">' +
+            r.c + r.n + '</span>';
+  }
+  if (!fr.runs.length) runs = '<span class="micro">no runs emitted yet</span>';
+  el.innerHTML =
+    '<div class="ptrs">' + ptrs + '</div>' +
+    '<div style="display:flex;"><div class="grid" style="grid-template-columns:repeat(5,34px);">' + row + '</div></div>' +
+    '<div class="runs">' + runs + '</div>';
+}
+
+function rleTick() {
+  rleRender(rle.frames[rle.f % rle.frames.length]);
+  rle.f++;
+}
+
+function rleStart() {
+  if (!rle.frames.length) rle.frames = rleFrames();
+  rleRender(rle.frames[0]);
+  if (rle.paused || rle.timer) return;
+  rle.f = 0;
+  rle.timer = setInterval(rleTick, 760);
+}
+
+function rleStop() {
+  if (rle.timer) { clearInterval(rle.timer); rle.timer = null; }
+}
+
+/* =====================================================================
+   Boot
+   ===================================================================== */
+drawPicture('gridPicture');
+drawBright('gridBright');
+drawPrefix('prefixGrid');
+drawBuckets();
+bfsReset();
+rle.frames = rleFrames();
+rleRender(rle.frames[0]);
+
+document.getElementById('bfsRun').addEventListener('click', bfsRun);
+document.getElementById('bfsReset').addEventListener('click', bfsReset);
+document.getElementById('rleToggle').addEventListener('click', function () {
+  rle.paused = !rle.paused;
+  this.textContent = rle.paused ? 'Resume the trace' : 'Pause the trace';
+  if (rle.paused) { rleStop(); } else { rle.timer = setInterval(rleTick, 760); }
+});
+
+show(0);
+</script>
+</body>
+</html>
